@@ -1,0 +1,1032 @@
+﻿/* === Recording Mode === */
+.rec-panel {
+  position: fixed; bottom: 9vh; left: 50%; transform: translateX(-50%);
+  z-index: 12; display: none;
+  align-items: center; gap: 12px;
+  background: rgba(10, 22, 40, 0.9);
+  backdrop-filter: blur(12px);
+  padding: 10px 20px;
+  border-radius: 12px;
+  border: 1px solid rgba(201, 168, 76, 0.2);
+  white-space: nowrap;
+}
+.rec-panel.active { display: flex; }
+.rec-panel .rec-status {
+  font-size: 0.75rem; color: var(--text-secondary);
+  letter-spacing: 0.05em;
+}
+.rec-panel .rec-status.recording { color: #e74c3c; animation: pulseText 1s infinite; }
+@keyframes pulseText { 0%,100%{opacity:1} 50%{opacity:0.4} }
+.rec-panel .rec-btn {
+  width: 36px; height: 36px; border-radius: 50%;
+  border: none; cursor: pointer;
+  font-size: 1rem; display: flex;
+  align-items: center; justify-content: center;
+  transition: all 0.3s;
+}
+.rec-panel .rec-btn.record {
+  background: #e74c3c; color: white;
+}
+.rec-panel .rec-btn.record:hover { background: #c0392b; }
+.rec-panel .rec-btn.record.recording { animation: pulseBtn 1s infinite; }
+@keyframes pulseBtn { 0%,100%{box-shadow:0 0 0 0 rgba(231,76,60,0.4)} 50%{box-shadow:0 0 0 8px rgba(231,76,60,0)} }
+.rec-panel .rec-btn.play { background: var(--gold); color: var(--navy); }
+.rec-panel .rec-btn.play:hover { background: var(--gold-light); }
+.rec-panel .rec-btn.del { background: rgba(255,255,255,0.1); color: var(--text-secondary); }
+.rec-panel .rec-btn.del:hover { background: rgba(231,76,60,0.3); color: #e74c3c; }
+.rec-panel .rec-timer {
+  font-size: 0.8rem; color: var(--text-secondary);
+  font-family: monospace; min-width: 45px;
+}
+.rec-progress {
+  width: 100px; height: 3px;
+  background: rgba(255,255,255,0.1); border-radius: 2px;
+  overflow: hidden;
+}
+.rec-progress .rec-progress-bar {
+  height: 100%; width: 0%;
+  background: var(--gold);
+  transition: width 0.1s;
+}
+.rec-progress.recording .rec-progress-bar { background: #e74c3c; }
+.rec-panel .slide-label {
+  font-size: 0.7rem; color: var(--gold);
+  letter-spacing: 0.05em;
+}
+.rec-panel .slide-label .check { color: #27ae60; margin-left: 4px; }
+@media (max-width: 600px) {
+  .rec-panel { padding: 8px 12px; gap: 8px; }
+  .rec-panel .rec-progress { width: 60px; }
+}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>《近代洋匠录》介绍视频</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600;700;900&family=Noto+Sans+SC:wght@300;400;500;700&display=swap');
+
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+:root {
+  --navy: #0a1628;
+  --navy-light: #13203a;
+  --gold: #c9a84c;
+  --gold-light: #e0c878;
+  --cream: #e8dcc8;
+  --warm-bg: #1a1a2e;
+  --text-primary: #e8dcc8;
+  --text-secondary: #a09880;
+  --accent-green: #5a7a6a;
+  --slide-duration: 10s;
+}
+
+html, body { width: 100%; height: 100%; overflow: hidden; background: var(--navy); color: var(--text-primary); font-family: 'Noto Sans SC', sans-serif; }
+
+.presentation { position: relative; width: 100vw; height: 100vh; overflow: hidden; }
+
+/* === Background === */
+.bg-overlay {
+  position: absolute; inset: 0; z-index: 0;
+  background: linear-gradient(135deg, var(--navy) 0%, #0d1b36 30%, #162545 60%, var(--navy) 100%);
+}
+.bg-overlay::before {
+  content: ''; position: absolute; inset: 0;
+  background:
+    repeating-linear-gradient(0deg, transparent, transparent 40px, rgba(201, 168, 76, 0.03) 40px, rgba(201, 168, 76, 0.03) 41px),
+    repeating-linear-gradient(90deg, transparent, transparent 40px, rgba(201, 168, 76, 0.03) 40px, rgba(201, 168, 76, 0.03) 41px);
+}
+
+/* === Particles canvas === */
+#particles-canvas { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+
+/* === Slides container === */
+.slides { position: relative; z-index: 2; width: 100%; height: 100%; }
+.slide {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; justify-content: center; align-items: center;
+  padding: 8vh 10vw;
+  opacity: 0; visibility: hidden;
+  transition: opacity 1.2s ease, visibility 1.2s ease;
+}
+.slide.active { opacity: 1; visibility: visible; }
+.slide.exit { opacity: 0; visibility: hidden; }
+
+/* === Typography === */
+.slide .chinese-title {
+  font-family: 'Noto Serif SC', serif;
+  font-size: clamp(2rem, 5vw, 4.5rem);
+  font-weight: 900;
+  color: var(--gold);
+  letter-spacing: 0.15em;
+  text-align: center;
+  line-height: 1.4;
+}
+.slide .chinese-subtitle {
+  font-family: 'Noto Sans SC', sans-serif;
+  font-size: clamp(0.9rem, 1.8vw, 1.4rem);
+  font-weight: 300;
+  color: var(--text-secondary);
+  letter-spacing: 0.3em;
+  text-align: center;
+  margin-top: 1.5rem;
+  line-height: 1.8;
+}
+.slide .body-text {
+  font-size: clamp(0.95rem, 1.8vw, 1.5rem);
+  font-weight: 300;
+  color: var(--text-primary);
+  text-align: center;
+  line-height: 2;
+  max-width: 800px;
+  letter-spacing: 0.05em;
+}
+.slide .body-text-small {
+  font-size: clamp(0.8rem, 1.4vw, 1.1rem);
+  font-weight: 300;
+  color: var(--text-secondary);
+  text-align: center;
+  line-height: 1.9;
+  max-width: 750px;
+}
+
+/* === Decorations === */
+.gold-line {
+  width: 80px; height: 2px;
+  background: var(--gold);
+  margin: 2rem auto;
+  position: relative;
+}
+.gold-line::before, .gold-line::after {
+  content: ''; position: absolute;
+  width: 6px; height: 6px;
+  border: 1.5px solid var(--gold);
+  border-radius: 50%;
+  top: -2px;
+}
+.gold-line::before { left: -10px; }
+.gold-line::after { right: -10px; }
+
+.corner-decoration {
+  position: absolute;
+  width: 40px; height: 40px;
+  border-color: rgba(201, 168, 76, 0.2);
+  border-style: solid;
+}
+.corner-tl { top: 3vh; left: 3vw; border-width: 1px 0 0 1px; }
+.corner-tr { top: 3vh; right: 3vw; border-width: 1px 1px 0 0; }
+.corner-bl { bottom: 3vh; left: 3vw; border-width: 0 0 1px 1px; }
+.corner-br { bottom: 3vh; right: 3vw; border-width: 0 1px 1px 0; }
+
+/* === Feature cards === */
+.feature-cards { display: flex; gap: 2rem; margin-top: 2rem; flex-wrap: wrap; justify-content: center; }
+.feature-card {
+  background: rgba(201, 168, 76, 0.06);
+  border: 1px solid rgba(201, 168, 76, 0.15);
+  border-radius: 4px;
+  padding: 1.8rem 1.5rem;
+  width: 220px;
+  text-align: center;
+  transition: all 0.5s ease;
+}
+.feature-card:hover { border-color: var(--gold); background: rgba(201, 168, 76, 0.1); transform: translateY(-4px); }
+.feature-card .num {
+  font-family: 'Noto Serif SC', serif;
+  font-size: 1.8rem; font-weight: 700; color: var(--gold);
+}
+.feature-card .label {
+  font-size: 0.95rem; color: var(--text-primary); margin-top: 0.5rem;
+  letter-spacing: 0.1em;
+}
+.feature-card .desc {
+  font-size: 0.75rem; color: var(--text-secondary); margin-top: 0.6rem;
+  line-height: 1.6;
+}
+
+/* === Stats display === */
+.stats-row {
+  display: flex; gap: 3rem; margin-top: 2rem; flex-wrap: wrap; justify-content: center;
+}
+.stat-item { text-align: center; }
+.stat-item .number {
+  font-family: 'Noto Serif SC', serif;
+  font-size: clamp(2rem, 4vw, 3.5rem);
+  font-weight: 700;
+  color: var(--gold);
+}
+.stat-item .unit {
+  font-size: clamp(0.7rem, 1.2vw, 1rem);
+  color: var(--text-secondary);
+  margin-top: 0.3rem;
+  letter-spacing: 0.1em;
+}
+
+/* === Timeline === */
+.timeline {
+  position: relative; width: 100%; max-width: 700px;
+  margin: 2rem auto 0;
+}
+.timeline::before {
+  content: ''; position: absolute; left: 50%; transform: translateX(-50%);
+  width: 1px; height: 100%;
+  background: linear-gradient(to bottom, transparent, var(--gold), transparent);
+}
+.tl-item {
+  display: flex; align-items: center; margin: 1.2rem 0;
+  opacity: 0; transform: translateY(20px);
+  transition: all 0.8s ease;
+}
+.slide.active .tl-item { opacity: 1; transform: translateY(0); }
+.tl-item .year {
+  font-family: 'Noto Serif SC', serif;
+  font-size: 1rem; font-weight: 700; color: var(--gold);
+  width: 80px; text-align: right; padding-right: 1.5rem;
+  flex-shrink: 0;
+}
+.tl-item .dot {
+  width: 8px; height: 8px;
+  background: var(--gold); border-radius: 50%;
+  flex-shrink: 0; position: relative;
+  box-shadow: 0 0 10px rgba(201, 168, 76, 0.3);
+}
+.tl-item .event {
+  font-size: 0.8rem; color: var(--text-primary);
+  padding-left: 1.5rem;
+  line-height: 1.6;
+  text-align: left;
+}
+
+.slide.active .tl-item:nth-child(1) { transition-delay: 0.2s; }
+.slide.active .tl-item:nth-child(2) { transition-delay: 0.4s; }
+.slide.active .tl-item:nth-child(3) { transition-delay: 0.6s; }
+.slide.active .tl-item:nth-child(4) { transition-delay: 0.8s; }
+.slide.active .tl-item:nth-child(5) { transition-delay: 1.0s; }
+.slide.active .tl-item:nth-child(6) { transition-delay: 1.2s; }
+.slide.active .tl-item:nth-child(7) { transition-delay: 1.4s; }
+.slide.active .tl-item:nth-child(8) { transition-delay: 1.6s; }
+
+/* === Controls === */
+.controls {
+  position: fixed; bottom: 3vh; left: 50%; transform: translateX(-50%);
+  z-index: 10;
+  display: flex; align-items: center; gap: 1rem;
+  background: rgba(10, 22, 40, 0.8);
+  backdrop-filter: blur(10px);
+  padding: 0.6rem 1.5rem;
+  border-radius: 30px;
+  border: 1px solid rgba(201, 168, 76, 0.15);
+}
+.controls button {
+  background: none; border: none; cursor: pointer;
+  color: var(--text-secondary); font-size: 1.1rem;
+  padding: 0.3rem 0.5rem;
+  transition: color 0.3s;
+}
+.controls button:hover { color: var(--gold); }
+.controls .play-btn { font-size: 1.3rem; }
+.progress-dots { display: flex; gap: 6px; }
+.progress-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: rgba(232, 220, 200, 0.2);
+  transition: all 0.3s;
+  cursor: pointer;
+}
+.progress-dot.active { background: var(--gold); box-shadow: 0 0 8px rgba(201, 168, 76, 0.5); }
+.progress-dot.done { background: rgba(201, 168, 76, 0.4); }
+
+.slide-counter {
+  font-size: 0.7rem; color: var(--text-secondary);
+  letter-spacing: 0.1em;
+}
+
+/* === Animations === */
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(30px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes fadeInScale {
+  from { opacity: 0; transform: scale(0.9); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes pulseGold {
+  0%, 100% { box-shadow: 0 0 10px rgba(201, 168, 76, 0.2); }
+  50% { box-shadow: 0 0 20px rgba(201, 168, 76, 0.4); }
+}
+
+.slide.active .chinese-title { animation: fadeInUp 1s ease 0.2s both; }
+.slide.active .chinese-subtitle { animation: fadeInUp 1s ease 0.5s both; }
+.slide.active .body-text { animation: fadeInUp 1s ease 0.4s both; }
+.slide.active .body-text-small { animation: fadeInUp 1s ease 0.6s both; }
+.slide.active .gold-line { animation: fadeInScale 0.8s ease 0.3s both; }
+.slide.active .feature-cards { animation: fadeInUp 1s ease 0.5s both; }
+.slide.active .stats-row { animation: fadeInUp 1s ease 0.5s both; }
+.slide.active .timeline { animation: fadeInUp 1s ease 0.3s both; }
+
+/* === Responsive === */
+@media (max-width: 768px) {
+  .slide { padding: 5vh 5vw; }
+  .feature-cards { gap: 1rem; }
+  .feature-card { width: 160px; padding: 1.2rem 1rem; }
+  .stats-row { gap: 1.5rem; }
+  .timeline::before { left: 20px; }
+  .tl-item .year { width: 50px; padding-right: 0.8rem; font-size: 0.8rem; }
+  .tl-item .event { font-size: 0.7rem; }
+  .controls { padding: 0.4rem 1rem; gap: 0.6rem; }
+}
+
+/* === Scroll hint === */
+.scroll-hint {
+  position: fixed; bottom: 10vh; left: 50%; transform: translateX(-50%);
+  z-index: 3;
+  color: rgba(201, 168, 76, 0.3);
+  font-size: 0.75rem;
+  letter-spacing: 0.2em;
+  animation: pulseDown 2s ease-in-out infinite;
+}
+@keyframes pulseDown {
+  0%, 100% { opacity: 0.3; transform: translateX(-50%) translateY(0); }
+  50% { opacity: 0.8; transform: translateX(-50%) translateY(8px); }
+}
+
+/* === Feature Detail Slide Layout === */
+.detail-content { display: flex; flex-direction: column; align-items: center; max-width: 800px; }
+.detail-content .icon-large {
+  font-size: 3rem; margin-bottom: 1rem;
+  width: 80px; height: 80px;
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid rgba(201, 168, 76, 0.2);
+  border-radius: 50%;
+}
+.detail-content .detail-text {
+  font-size: clamp(0.85rem, 1.5vw, 1.2rem);
+  font-weight: 300;
+  color: var(--text-primary);
+  text-align: center;
+  line-height: 2.1;
+  letter-spacing: 0.05em;
+}
+
+/* === Thank-you list === */
+.thanks-list {
+  margin-top: 1.5rem;
+  text-align: center;
+}
+.thanks-list .tk-item {
+  font-size: clamp(0.75rem, 1.2vw, 1rem);
+  color: var(--text-secondary);
+  line-height: 2.2;
+  letter-spacing: 0.05em;
+  border-left: 1px solid rgba(201, 168, 76, 0.15);
+  padding-left: 1rem;
+  margin: 0.5rem auto;
+  max-width: 550px;
+}
+.thanks-list .tk-item strong { color: var(--gold-light); font-weight: 500; }
+
+/* === Contact area === */
+.contact-info {
+  margin-top: 2rem;
+  font-size: clamp(0.8rem, 1.3vw, 1.1rem);
+  color: var(--gold);
+  letter-spacing: 0.1em;
+  border: 1px solid rgba(201, 168, 76, 0.2);
+  padding: 0.8rem 2rem;
+  border-radius: 4px;
+}
+
+/* === Special slide backgrounds === */
+.slide-title-bg {
+  background: radial-gradient(ellipse at center, rgba(201, 168, 76, 0.05) 0%, transparent 70%);
+}
+/* === Audio indicator === */
+.audio-indicator {
+  position: fixed; top: 2.5vh; right: 2.5vw; z-index: 15;
+  display: flex; align-items: center; gap: 6px;
+  color: rgba(201, 168, 76, 0.4); font-size: 0.65rem;
+  letter-spacing: 0.1em; transition: opacity 0.5s;
+  pointer-events: none;
+}
+.audio-indicator .bar-container {
+  display: flex; align-items: flex-end; gap: 2px; height: 14px;
+}
+.audio-indicator .bar { width: 2px; background: var(--gold); border-radius: 1px; transition: height 0.15s; }
+.audio-indicator.active { opacity: 1; }
+.audio-indicator.muted { opacity: 0.2; }
+/* === Ambient wave === */
+.ambient-wave {
+  position: fixed; bottom: 10vh; left: 0; right: 0;
+  height: 40px; z-index: 3; pointer-events: none;
+  opacity: 0; transition: opacity 2s ease;
+}
+.ambient-wave.visible { opacity: 1; }
+.ambient-wave canvas { width: 100%; height: 100%; }
+/* === Volume slider === */
+.volume-wrap { display: flex; align-items: center; gap: 4px; }
+.volume-wrap input[type="range"] {
+  width: 50px; height: 3px;
+  -webkit-appearance: none; appearance: none;
+  background: rgba(201, 168, 76, 0.2);
+  border-radius: 2px; outline: none; cursor: pointer;
+}
+.volume-wrap input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 10px; height: 10px; border-radius: 50%;
+  background: var(--gold); border: none; cursor: pointer;
+}
+.controls button:disabled { opacity: 0.3; cursor: default; }
+.ctrl-separator { width: 1px; height: 14px; background: rgba(201, 168, 76, 0.15); }
+.controls .ctrl-icon { font-size: 1rem; }
+@media (max-width: 768px) {
+  .controls { padding: 0.4rem 0.8rem; gap: 0.5rem; }
+  .volume-wrap input[type="range"] { width: 35px; }
+}
+</style>
+</head>
+<body>
+<div class="presentation" id="presentation">
+  <!-- Background -->
+  <div class="bg-overlay"></div>
+
+  <!-- Particles canvas -->
+  <canvas id="particles-canvas"></canvas>
+
+  <!-- Corner decorations -->
+  <div class="corner-decoration corner-tl"></div>
+  <div class="corner-decoration corner-tr"></div>
+  <div class="corner-decoration corner-bl"></div>
+  <div class="corner-decoration corner-br"></div>
+
+  <!-- Audio indicator -->
+  <div class="audio-indicator" id="audioIndicator">
+    <span id="audioLabel">语音</span>
+    <div class="bar-container" id="audioBars">
+      <div class="bar" style="height:4px"></div>
+      <div class="bar" style="height:8px"></div>
+      <div class="bar" style="height:6px"></div>
+      <div class="bar" style="height:12px"></div>
+      <div class="bar" style="height:5px"></div>
+    </div>
+  </div>
+  <!-- Ambient wave -->
+  <div class="ambient-wave" id="ambientWave">
+    <canvas id="waveCanvas"></canvas>
+  </div>
+  <!-- Slides -->
+  <div class="slides" id="slides">
+
+    <!-- Slide 0: Title -->
+    <div class="slide slide-title-bg active" data-index="0">
+      <div class="chinese-title" style="font-size:clamp(2.5rem,6vw,5.5rem);letter-spacing:0.3em">近代洋匠录</div>
+      <div class="gold-line"></div>
+      <div class="chinese-subtitle">近代在华外国建筑师·建筑事务所·建筑工程组织机构名录</div>
+      <div class="body-text-small" style="margin-top:3rem">郑红彬 · 汕头大学</div>
+      <div class="body-text-small" style="margin-top:0.5rem;font-size:clamp(0.65rem,1vw,0.85rem)">中国建筑工业出版社 · 2024年12月出版</div>
+    </div>
+
+    <!-- Slide 1: Opening -->
+    <div class="slide" data-index="1">
+      <div class="chinese-title" style="font-size:clamp(1.8rem,3.5vw,2.8rem)">开场白</div>
+      <div class="gold-line"></div>
+      <div class="body-text">
+        各位师友，大家好。<br>
+        我是来自汕头大学长江艺术与设计学院的<br><strong style="color:var(--gold-light);font-weight:500">郑红彬</strong>。
+      </div>
+      <div class="body-text-small" style="margin-top:1.5rem">
+        这个视频，是想向大家介绍一本<br>
+        中国近代建筑史研究的学术工具书——
+      </div>
+      <div class="body-text-small" style="margin-top:1rem;color:var(--gold)">
+        《近代洋匠录》
+      </div>
+    </div>
+
+    <!-- Slide 2: About the book -->
+    <div class="slide" data-index="2">
+      <div class="chinese-title" style="font-size:clamp(1.6rem,3vw,2.5rem)">关于本书</div>
+      <div class="gold-line"></div>
+      <div class="body-text" style="font-size:clamp(0.85rem,1.5vw,1.2rem)">
+        一部有关近代在华外籍建筑师生平概况的<strong style="color:var(--gold-light);font-weight:500">学术工具书</strong>。
+      </div>
+      <div class="body-text-small" style="margin-top:1.2rem">
+        编者持续十余年所做近代在华外籍建筑师调查的阶段性成果。<br>
+        汇集了前人研究以及大量新的历史资料，<br>
+        具有重要的<strong style="color:var(--gold-light);font-weight:400">史料价值</strong>，<br>
+        填补了中国近代建筑史相关领域的空白。
+      </div>
+      <div class="body-text-small" style="margin-top:1.5rem;font-size:clamp(0.7rem,1.1vw,0.9rem);color:var(--gold)">
+        —— 一部为学界奠基的开创性工具书
+      </div>
+    </div>
+
+    <!-- Slide 3: Three features overview -->
+    <div class="slide" data-index="3">
+      <div class="chinese-title" style="font-size:clamp(1.6rem,3vw,2.5rem)">三大特点</div>
+      <div class="gold-line"></div>
+      <div class="body-text-small" style="margin-bottom:0.5rem">本工具书主要具有以下三个特点</div>
+      <div class="feature-cards">
+        <div class="feature-card">
+          <div class="num">壹</div>
+          <div class="label">奠定基础</div>
+          <div class="desc">为近代建筑史研究<br>奠定坚实基础</div>
+        </div>
+        <div class="feature-card">
+          <div class="num">贰</div>
+          <div class="label">方便检索</div>
+          <div class="desc">清晰结构·有效索引<br>快速溯源</div>
+        </div>
+        <div class="feature-card">
+          <div class="num">叁</div>
+          <div class="label">资料完备</div>
+          <div class="desc">2963人·118机构<br>200余万字</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Slide 4: Feature 1 - Foundation -->
+    <div class="slide" data-index="4">
+      <div class="chinese-title" style="font-size:clamp(1.6rem,3vw,2.5rem)">特点壹 · 奠定基础</div>
+      <div class="gold-line"></div>
+      <div class="detail-content">
+        <div class="detail-text">
+          中国近代建筑史不仅是<strong style="color:var(--gold-light);font-weight:400">中国建筑发展</strong>的一个阶段，<br>
+          也是中国<strong style="color:var(--gold-light);font-weight:400">开放进程</strong>和与世界联系的<br>
+          重要历史见证。
+        </div>
+        <div class="detail-text" style="margin-top:1.2rem;font-size:clamp(0.8rem,1.3vw,1rem);color:var(--text-secondary)">
+          曾广泛、深度参与其中的外籍建筑师<br>
+          是中国近代建筑史研究的<strong style="color:var(--gold-light);font-weight:400">重要内容与线索</strong>。<br><br>
+          本名录为相关研究的开展<br>
+          奠定了<strong style="color:var(--gold-light);font-weight:500">坚实的基础</strong>。
+        </div>
+      </div>
+    </div>
+
+    <!-- Slide 5: Feature 2 - Searchability -->
+    <div class="slide" data-index="5">
+      <div class="chinese-title" style="font-size:clamp(1.6rem,3vw,2.5rem)">特点贰 · 方便检索</div>
+      <div class="gold-line"></div>
+      <div class="detail-content">
+        <div class="detail-text">
+          作为一本学术工具书，本书提供了<strong style="color:var(--gold-light);font-weight:400">清晰的组织结构</strong><br>
+          和<strong style="color:var(--gold-light);font-weight:400">有效的索引系统</strong>。
+        </div>
+        <div class="detail-text" style="margin-top:1rem;font-size:clamp(0.8rem,1.3vw,1rem);color:var(--text-secondary)">
+          分门别类编写条目及附录，<br>
+          每个条目下提供尽可能详尽的信息<br>
+          及重要资料来源，<br><br>
+          以便于读者<strong style="color:var(--gold-light);font-weight:400">快速找到</strong>所需要的信息<br>
+          并进行<strong style="color:var(--gold-light);font-weight:400">溯源</strong>。
+        </div>
+      </div>
+    </div>
+
+    <!-- Slide 6: Feature 3 - Comprehensive -->
+    <div class="slide" data-index="6">
+      <div class="chinese-title" style="font-size:clamp(1.6rem,3vw,2.5rem)">特点叁 · 资料完备</div>
+      <div class="gold-line"></div>
+      <div class="detail-content">
+        <div class="stats-row">
+          <div class="stat-item">
+            <div class="number" style="animation: fadeInUp 0.8s ease 0.3s both;">2,963</div>
+            <div class="unit">外籍建筑师</div>
+          </div>
+          <div class="stat-item">
+            <div class="number" style="animation: fadeInUp 0.8s ease 0.5s both;">118</div>
+            <div class="unit">建筑事务所与组织机构</div>
+          </div>
+          <div class="stat-item">
+            <div class="number" style="animation: fadeInUp 0.8s ease 0.7s both;">200<small style="font-size:0.6em">万+</small></div>
+            <div class="unit">字</div>
+          </div>
+        </div>
+        <div class="detail-text" style="margin-top:1.5rem;font-size:clamp(0.8rem,1.3vw,1rem);color:var(--text-secondary)">
+          力图为读者勾勒出<strong style="color:var(--gold-light);font-weight:400">近代在华外籍建筑师群体之概貌</strong>。<br>
+          通过本名录，读者亦可了解外籍建筑师<br>
+          参与中国近代建筑事业之<strong style="color:var(--gold-light);font-weight:400">广泛</strong>。
+        </div>
+      </div>
+    </div>
+
+    <!-- Slide 7: Academic Journey -->
+    <div class="slide" data-index="7">
+      <div class="chinese-title" style="font-size:clamp(1.4rem,2.5vw,2.2rem)">学术历程回顾</div>
+      <div class="gold-line"></div>
+      <div class="timeline">
+        <div class="tl-item">
+          <div class="year">2007</div>
+          <div class="dot"></div>
+          <div class="event">跨专业考入武汉大学，跟随王炎松老师攻读建筑历史与理论硕士</div>
+        </div>
+        <div class="tl-item">
+          <div class="year">2008</div>
+          <div class="dot"></div>
+          <div class="event">读到《近代哲匠录》，埋下编写此书之种</div>
+        </div>
+        <div class="tl-item">
+          <div class="year">2010</div>
+          <div class="dot"></div>
+          <div class="event">考入清华大学建筑学院，跟随张复合先生攻读博士</div>
+        </div>
+        <div class="tl-item">
+          <div class="year">2014</div>
+          <div class="dot"></div>
+          <div class="event">博士论文答辩，单霁翔先生建议拓展研究至德国建筑师</div>
+        </div>
+        <div class="tl-item">
+          <div class="year">2024</div>
+          <div class="dot"></div>
+          <div class="event"><strong style="color:var(--gold-light);font-weight:500">《近代洋匠录》正式出版</strong></div>
+        </div>
+      </div>
+      <div class="body-text-small" style="margin-top:1.5rem;font-size:clamp(0.65rem,1vw,0.85rem)">
+        十七年学术耕耘，终得此书
+      </div>
+    </div>
+
+    <!-- Slide 8: Acknowledgments -->
+    <div class="slide" data-index="8">
+      <div class="chinese-title" style="font-size:clamp(1.4rem,2.5vw,2.2rem)">致谢</div>
+      <div class="gold-line"></div>
+      <div class="body-text-small" style="margin-bottom:0.5rem">
+        对近代在华外籍建筑师的基础调研是一项复杂且艰巨的工作。
+      </div>
+      <div class="thanks-list">
+        <div class="tk-item">感谢 <strong>赖德霖老师</strong>《近代哲匠录》的启发</div>
+        <div class="tk-item">感谢日本学者 <strong>堀勇良先生</strong> 允许引用其研究成果</div>
+        <div class="tk-item">感谢导师 <strong>张复合老师</strong> 为本书作序</div>
+        <div class="tk-item">感谢 <strong>中国建筑工业出版社</strong> 李鸽、陈海娇等编辑老师的辛劳</div>
+        <div class="tk-item" style="border-left-color:var(--gold);margin-top:0.8rem">
+          感谢所有前辈、同行学者及建筑师后人的<br>
+          鼓励、帮助与支持
+        </div>
+      </div>
+    </div>
+
+    <!-- Slide 9: Conclusion -->
+    <div class="slide" data-index="9">
+      <div class="chinese-title" style="font-size:clamp(1.4rem,2.5vw,2.2rem)">结语</div>
+      <div class="gold-line"></div>
+      <div class="detail-content">
+        <div class="detail-text" style="font-size:clamp(0.8rem,1.4vw,1.1rem)">
+          "编写人名录之类的工具书的矛盾之处在于：<br>
+          编写的前提是编者自感'知之甚多'；<br>
+          编写中往往会发现自己'知之甚少'；<br>
+          书籍一旦出版，编者反倒成为'知之最少'的人。"
+        </div>
+        <div class="detail-text" style="margin-top:1.2rem;font-size:clamp(0.75rem,1.2vw,0.95rem);color:var(--text-secondary)">
+          希望本书的出版能够为中国近代建筑史研究<br>
+          起到 <strong style="color:var(--gold-light);font-weight:400">"添砖加瓦"</strong> 和 <strong style="color:var(--gold-light);font-weight:400">"抛砖引玉"</strong> 之效。
+        </div>
+      </div>
+    </div>
+
+    <!-- Slide 10: Call to action / Contact -->
+    <div class="slide slide-title-bg" data-index="10">
+      <div class="chinese-title" style="font-size:clamp(2rem,4vw,3.5rem);letter-spacing:0.2em">近代洋匠录</div>
+      <div class="gold-line"></div>
+      <div class="body-text-small" style="font-size:clamp(0.8rem,1.3vw,1rem)">
+        郑红彬 编著 · 中国建筑工业出版社
+      </div>
+      <div class="body-text" style="margin-top:1.5rem;font-size:clamp(0.85rem,1.5vw,1.15rem)">
+        希望学界同仁可以按图索骥，<br>
+        对这些建筑师和他们的作品进行进一步调查与研究。
+      </div>
+      <div class="body-text-small" style="margin-top:1rem">
+        欢迎建筑师后人及了解他们的人们<br>
+        提供线索、批评指正，共同完善这份历史记录。
+      </div>
+      <div class="contact-info">
+        联系作者：书中所示 QQ 邮箱
+      </div>
+      <div class="body-text-small" style="margin-top:2rem;font-size:clamp(0.6rem,0.9vw,0.75rem);color:var(--gold)">
+        谢谢大家
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Scroll hint -->
+  <!-- Recording panel -->
+  <div class="rec-panel" id="recPanel">
+    <span class="slide-label">第 <span id="recSlideNum">1</span> 页<span class="check" id="recCheck"></span></span>
+    <div class="rec-progress" id="recProgress">
+      <div class="rec-progress-bar" id="recProgressBar"></div>
+    </div>
+    <span class="rec-timer" id="recTimer">00:00</span>
+    <button class="rec-btn record" id="recRecordBtn" title="开始录音">●</button>
+    <button class="rec-btn play" id="recPlayBtn" title="播放">▶</button>
+    <button class="rec-btn del" id="recDelBtn" title="删除">✕</button>
+    <span class="rec-status" id="recStatus">就绪</span>
+  </div>
+  <div class="scroll-hint" id="scrollHint">— 点击或按键翻页 —</div>
+
+  <!-- Controls -->
+    <div class="controls">
+    <button id="prevBtn" class="ctrl-icon" title="上一页">&#9664;</button>
+    <button id="nextBtn" class="ctrl-icon" title="下一页">&#9654;</button>
+    <span class="ctrl-separator"></span>
+    <button id="playBtn" class="ctrl-icon" title="自动播放" style="font-size:0.9rem">&#9654;</button>
+    <span class="ctrl-separator"></span>
+    <button id="voiceBtn" class="ctrl-icon" title="语音朗读" style="font-size:1rem">&#9835;</button>
+    <div class="volume-wrap">
+      <input type="range" id="volumeSlider" min="0" max="1" step="0.05" value="0.8" title="音量">
+    </div>
+    <span class="ctrl-separator"></span>
+    <button id="recBtn" class="ctrl-icon" title="录音模式" style="font-size:1rem;position:relative"><span style="font-size:0.75rem;letter-spacing:-0.5px">录音</span>🎙</button>
+    <span class="ctrl-separator"></span>
+    <span class="slide-counter" id="slideCounter">1 / 11</span>
+    <div class="progress-dots" id="progressDots"></div>
+  </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  // === PARTICLES ===
+  const canvas = document.getElementById('particles-canvas');
+  const ctx = canvas.getContext('2d');
+  let particles = [];
+  function resizeCanvas() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+  resizeCanvas();
+  window.addEventListener('resize', resizeCanvas);
+  class Particle {
+    constructor() { this.reset(); }
+    reset() { this.x = Math.random() * canvas.width; this.y = Math.random() * canvas.height; this.size = Math.random() * 1.5 + 0.3; this.speedX = (Math.random() - 0.5) * 0.3; this.speedY = (Math.random() - 0.5) * 0.3; this.opacity = Math.random() * 0.4 + 0.1; }
+    update() { this.x += this.speedX; this.y += this.speedY; if (this.x < 0 || this.x > canvas.width || this.y < 0 || this.y > canvas.height) this.reset(); }
+    draw() { ctx.beginPath(); ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2); ctx.fillStyle = 'rgba(201, 168, 76, ' + this.opacity + ')'; ctx.fill(); }
+  }
+  const particleCount = Math.min(80, Math.floor(canvas.width * canvas.height / 15000));
+  for (let i = 0; i < particleCount; i++) particles.push(new Particle());
+  function drawConnections() {
+    for (let i = 0; i < particles.length; i++) {
+      for (let j = i + 1; j < particles.length; j++) {
+        var dx = particles[i].x - particles[j].x, dy = particles[i].y - particles[j].y, dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < 120) { ctx.beginPath(); ctx.moveTo(particles[i].x, particles[i].y); ctx.lineTo(particles[j].x, particles[j].y); ctx.strokeStyle = 'rgba(201, 168, 76, ' + (0.06 * (1 - dist / 120)) + ')'; ctx.lineWidth = 0.5; ctx.stroke(); }
+      }
+    }
+  }
+  function animateParticles() { ctx.clearRect(0, 0, canvas.width, canvas.height); particles.forEach(function(p) { p.update(); p.draw(); }); drawConnections(); requestAnimationFrame(animateParticles); }
+  animateParticles();
+
+  // === AMBIENT BACKGROUND AUDIO ===
+  let audioCtx = null, ambGain = null, ambOsc1 = null, ambOsc2 = null, ambNoiseGain = null, ambLfo = null, ambInitialized = false;
+  function initAmbientAudio() {
+    if (ambInitialized) return;
+    try {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      ambGain = audioCtx.createGain(); ambGain.gain.value = 0.15; ambGain.connect(audioCtx.destination);
+      ambOsc1 = audioCtx.createOscillator(); ambOsc1.type = 'sine'; ambOsc1.frequency.value = 55;
+      var g1 = audioCtx.createGain(); g1.gain.value = 0.12; ambOsc1.connect(g1); g1.connect(ambGain);
+      ambOsc2 = audioCtx.createOscillator(); ambOsc2.type = 'sine'; ambOsc2.frequency.value = 82.5;
+      var g2 = audioCtx.createGain(); g2.gain.value = 0.08; ambOsc2.connect(g2); g2.connect(ambGain);
+      ambLfo = audioCtx.createOscillator(); ambLfo.type = 'sine'; ambLfo.frequency.value = 0.15;
+      var lfoG = audioCtx.createGain(); lfoG.gain.value = 0.02; ambLfo.connect(lfoG); lfoG.connect(ambOsc1.frequency);
+      var bufSize = audioCtx.sampleRate * 2, buf = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate), dat = buf.getChannelData(0);
+      for (var i = 0; i < bufSize; i++) dat[i] = (Math.random() * 2 - 1) * 0.08;
+      var ambNoise = audioCtx.createBufferSource(); ambNoise.buffer = buf; ambNoise.loop = true;
+      var filt = audioCtx.createBiquadFilter(); filt.type = 'lowpass'; filt.frequency.value = 250; filt.Q.value = 0.5;
+      ambNoiseGain = audioCtx.createGain(); ambNoiseGain.gain.value = 0.04;
+      ambNoise.connect(filt); filt.connect(ambNoiseGain); ambNoiseGain.connect(ambGain);
+      ambOsc1.start(); ambOsc2.start(); ambLfo.start(); ambNoise.start(); ambInitialized = true;
+    } catch(e) {}
+  }
+  function setAmbientVolume(v) { if (ambGain) ambGain.gain.value = v * 0.2; }
+
+  // === TEXT-TO-SPEECH ===
+  const synth = window.speechSynthesis;
+  let currentUtterance = null, voiceEnabled = true, voiceVolume = 0.8, isSpeaking = false, speechAdvanceTimer = null, autoPlayEnabled = true;
+  var recordedAudios = {};
+  var isRecMode = false, recMediaRecorder = null, recChunks = [], recStream = null, recSlideIndex = -1, isRecording = false, recTimer = null, recSecs = 0;
+
+  const speechTexts = [
+    '近代洋匠录：近代在华外国建筑师、建筑事务所、建筑工程组织机构名录。郑红彬编著，汕头大学。中国建筑工业出版社，2024年12月出版。',
+    '各位师友，大家好。我是来自汕头大学长江艺术与设计学院的郑红彬。这个视频是想向大家介绍一本中国近代建筑史研究的学术工具书——《近代洋匠录》。',
+    '本书是一部有关近代在华外籍建筑师生平概况的学术工具书。是编者持续十余年所做近代在华外籍建筑师调查的阶段性成果。汇集了前人研究以及大量新的历史资料，具有重要的史料价值，填补了中国近代建筑史相关领域的空白。',
+    '本工具书主要具有以下三个特点：第一，奠定基础；第二，方便检索；第三，资料完备。',
+    '特点一：奠定基础。中国近代建筑史不仅是中国建筑发展的一个阶段，也是中国开放进程和与世界联系的重要历史见证。曾广泛、深度参与其中的外籍建筑师是中国近代建筑史研究的重要内容与线索，本名录为相关研究的开展奠定了坚实的基础。',
+    '特点二：方便检索。作为一本学术工具书，本书提供了清晰的组织结构和有效的索引系统。分门别类编写条目及附录，每个条目下提供尽可能详尽的信息及重要资料来源，以便于读者快速找到所需要的信息并进行溯源。',
+    '特点三：资料完备。本名录共计收录外籍建筑师两千九百六十三人，相关建筑事务所、建筑工程组织机构一百一十八个。全书以二百余万字之体量，力图为读者勾勒出近代在华外籍建筑师群体之概貌。',
+    '学术历程回顾。从2007年跨专业考入武汉大学，到2008年读到近代哲匠录埋下种子，2010年考入清华大学攻读博士，2014年博士论文答辩受到单霁翔先生鼓励，直至2024年《近代洋匠录》正式出版。十七年学术耕耘，终得此书。',
+    '致谢。对近代在华外籍建筑师的基础调研是一项复杂且艰巨的工作。感谢赖德霖老师《近代哲匠录》的启发，感谢日本学者堀勇良先生，感谢导师张复合老师为本书作序，感谢中国建筑工业出版社编辑老师的辛劳，感谢所有前辈、同行学者及建筑师后人的鼓励、帮助与支持。',
+    '结语。编写人名录之类的工具书的矛盾之处在于：编写的前提是编者自感知之甚多，但在编写过程中往往会发现自己知之甚少，且书籍一旦出版，编者反倒成为知之最少的人。希望本书的出版能够为中国近代建筑史研究起到添砖加瓦和抛砖引玉之效。',
+    '希望学界同仁可以按图索骥，对这些建筑师和他们的作品进行进一步调查与研究。欢迎建筑师后人及了解他们的人们提供线索、批评指正，共同完善这份历史记录。谢谢大家。'
+  ];
+
+  function speakSlide(index) {
+    if (recordedAudios[index]) { playRecordedAudio(index); return; }
+    if (!voiceEnabled || !synth) return;
+    cancelSpeech();
+    var text = speechTexts[index];
+    if (!text) return;
+    try {
+      var utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'zh-CN'; utterance.rate = 0.72; utterance.pitch = 0.65; utterance.volume = voiceVolume;
+      var voices = synth.getVoices();
+      var zhVoice = voices.find(function(v) { return v.lang.startsWith('zh') && (v.name.indexOf('Yunyang') >= 0 || v.name.indexOf('Yunjian') >= 0 || v.name.indexOf('Male') >= 0 || v.name.indexOf('Yunze') >= 0); });
+      if (!zhVoice) zhVoice = voices.find(function(v) { return v.lang.startsWith('zh') && v.localService && v.name.indexOf('Kangkang') < 0 && v.name.indexOf('Xiaoxiao') < 0 && v.name.indexOf('Xiaoyi') < 0; });
+      if (!zhVoice) zhVoice = voices.find(function(v) { return v.lang.startsWith('zh') && v.localService; });
+      if (!zhVoice) zhVoice = voices.find(function(v) { return v.lang.startsWith('zh'); });
+      if (zhVoice) utterance.voice = zhVoice;
+      currentUtterance = utterance;
+      utterance.onstart = function() { isSpeaking = true; updateAudioIndicator(true); };
+      utterance.onend = function() { isSpeaking = false; currentUtterance = null; updateAudioIndicator(false); if (autoPlayEnabled && index < speechTexts.length - 1) { speechAdvanceTimer = setTimeout(function() { goToSlide(index + 1); }, 1800); } };
+      utterance.onerror = function() { isSpeaking = false; currentUtterance = null; updateAudioIndicator(false); };
+      synth.speak(utterance);
+    } catch(e) {}
+  }
+
+  function cancelSpeech() {
+    if (speechAdvanceTimer) { clearTimeout(speechAdvanceTimer); speechAdvanceTimer = null; }
+    if (synth) { try { synth.cancel(); } catch(e) {} }
+    currentUtterance = null; isSpeaking = false; updateAudioIndicator(false);
+  }
+
+  function toggleVoice() { voiceEnabled = !voiceEnabled; if (!voiceEnabled) { cancelSpeech(); } else { speakSlide(currentSlide); } updateVoiceButton(); }
+
+  function updateVoiceButton() { var btn = document.getElementById('voiceBtn'); if (!btn) return; btn.style.color = voiceEnabled ? 'var(--gold)' : 'var(--text-secondary)'; btn.style.opacity = voiceEnabled ? '1' : '0.4'; }
+
+  function updateAudioIndicator(active) {
+    var el = document.getElementById('audioIndicator'), bars = el ? el.querySelectorAll('.bar') : [];
+    if (active) { if (el) { el.classList.add('active'); el.classList.remove('muted'); } var iv = setInterval(function() { if (!isSpeaking) { clearInterval(iv); return; } bars.forEach(function(b) { b.style.height = (Math.random() * 10 + 3) + 'px'; }); }, 120); }
+    else { if (el) { el.classList.remove('active'); } bars.forEach(function(b) { b.style.height = '3px'; }); }
+  }
+
+  // === SLIDES SYSTEM ===
+  var slides = document.querySelectorAll('.slide'), totalSlides = slides.length, currentSlide = 0, autoTimer = null;
+  const AUTO_INTERVAL = 12000;
+
+  var dotsContainer = document.getElementById('progressDots');
+  for (var i = 0; i < totalSlides; i++) {
+    var dot = document.createElement('div');
+    dot.className = 'progress-dot' + (i === 0 ? ' active' : '');
+    dot.dataset.index = i;
+    (function(idx) { dot.addEventListener('click', function() { goToSlide(idx); }); })(i);
+    dotsContainer.appendChild(dot);
+  }
+
+  function updateSlideCounter() { document.getElementById('slideCounter').textContent = (currentSlide + 1) + ' / ' + totalSlides; }
+
+  function updateDots() {
+    var dots = dotsContainer.querySelectorAll('.progress-dot');
+    dots.forEach(function(dot, i) { dot.className = 'progress-dot'; if (i === currentSlide) dot.classList.add('active'); else if (i < currentSlide) dot.classList.add('done'); });
+  }
+
+  function goToSlide(index) {
+    if (index < 0) index = 0; if (index >= totalSlides) index = totalSlides - 1; if (index === currentSlide) return;
+    cancelSpeech();
+    slides.forEach(function(s) { s.classList.remove('active'); });
+    slides[index].classList.add('active'); currentSlide = index;
+    updateSlideCounter(); updateDots();
+    document.getElementById('scrollHint').style.display = 'none';
+    if (isRecMode) updateRecPanel();
+    if (voiceEnabled) speakSlide(index);
+    resetAutoTimer();
+  }
+
+  function nextSlide() { if (currentSlide < totalSlides - 1) goToSlide(currentSlide + 1); }
+  function prevSlide() { if (currentSlide > 0) goToSlide(currentSlide - 1); }
+
+  function resetAutoTimer() {
+    if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+    if (autoPlayEnabled) { autoTimer = setInterval(nextSlide, AUTO_INTERVAL); }
+  }
+
+  function toggleAutoPlay() { autoPlayEnabled = !autoPlayEnabled; document.getElementById('playBtn').textContent = autoPlayEnabled ? '\u25A0' : '\u25B6'; resetAutoTimer(); }
+
+  // === VOICE RECORDING ===
+  function updateRecPanel() {
+    var panel = document.getElementById('recPanel');
+    if (!panel) return;
+    document.getElementById('recSlideNum').textContent = currentSlide + 1;
+    var has = recordedAudios[currentSlide] ? true : false;
+    document.getElementById('recCheck').textContent = has ? '\u2713' : '';
+    var pb = document.getElementById('recPlayBtn'); if (pb) pb.style.display = has ? '' : 'none';
+    var db = document.getElementById('recDelBtn'); if (db) db.style.display = has ? '' : 'none';
+    document.getElementById('recStatus').textContent = has ? '\u5DF2\u5F55\u5236' : '\u672A\u5F55\u5236';
+    document.getElementById('recRecordBtn').textContent = isRecording ? '\u25A0' : '\u25CF';
+    document.getElementById('recRecordBtn').classList.toggle('recording', isRecording);
+    document.getElementById('recProgress').classList.toggle('recording', isRecording);
+  }
+
+  function recStart() {
+    if (isRecording) return;
+    if (!navigator.mediaDevices) { document.getElementById('recStatus').textContent = '\u5FAE\u97F3\u4E0D\u53EF\u7528'; return; }
+    isRecording = true; recSlideIndex = currentSlide; recChunks = [];
+    document.getElementById('recStatus').textContent = '\u6B63\u5728\u5F55\u97F3...';
+    document.getElementById('recTimer').textContent = '00:00'; recSecs = 0;
+    if (recTimer) clearInterval(recTimer);
+    recTimer = setInterval(function() { recSecs++; var m = String(Math.floor(recSecs/60)).padStart(2,'0'); var s = String(recSecs%60).padStart(2,'0'); document.getElementById('recTimer').textContent = m+':'+s; var bar = document.getElementById('recProgressBar'); if (bar) bar.style.width = Math.min(100, recSecs/2)+'%'; }, 1000);
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function(stream) {
+      recStream = stream; recMediaRecorder = new MediaRecorder(stream);
+      recMediaRecorder.ondataavailable = function(e) { if (e.data.size > 0) recChunks.push(e.data); };
+      recMediaRecorder.onstop = function() {
+        stream.getTracks().forEach(function(t) { t.stop(); });
+        var blob = new Blob(recChunks, { type: 'audio/webm' });
+        recordedAudios[recSlideIndex] = blob;
+        isRecording = false; recSlideIndex = -1;
+        if (recTimer) { clearInterval(recTimer); recTimer = null; }
+        document.getElementById('recProgressBar').style.width = '0%';
+        updateRecPanel();
+      };
+      recMediaRecorder.start();
+      updateRecPanel();
+    }).catch(function() { isRecording = false; document.getElementById('recStatus').textContent = '\u5FAE\u97F3\u6743\u9650\u88AB\u62D2\u7EDD'; });
+  }
+
+  function recStop() { if (recMediaRecorder && recMediaRecorder.state === 'recording') { recMediaRecorder.stop(); document.getElementById('recStatus').textContent = '\u4FDD\u5B58\u4E2D...'; } }
+
+  function recToggle() { if (isRecording) { recStop(); return; } recStart(); }
+
+  function playRecordedAudio(index) {
+    var blob = recordedAudios[index]; if (!blob) return;
+    var url = URL.createObjectURL(blob);
+    var audio = new Audio(url);
+    isSpeaking = true; updateAudioIndicator(true);
+    audio.onended = function() { isSpeaking = false; updateAudioIndicator(false); URL.revokeObjectURL(url); if (autoPlayEnabled && index < speechTexts.length - 1) { speechAdvanceTimer = setTimeout(function() { goToSlide(index + 1); }, 1800); } };
+    audio.play();
+  }
+
+  function recPlay() {
+    var blob = recordedAudios[currentSlide]; if (!blob) return;
+    var url = URL.createObjectURL(blob); var audio = new Audio(url);
+    audio.onended = function() { document.getElementById('recStatus').textContent = '\u5DF2\u5F55\u5236'; URL.revokeObjectURL(url); };
+    document.getElementById('recStatus').textContent = '\u64AD\u653E\u4E2D...';
+    audio.play();
+  }
+
+  function recDelete() {
+    if (recordedAudios[currentSlide]) { delete recordedAudios[currentSlide]; updateRecPanel(); document.getElementById('recStatus').textContent = '\u5DF2\u5220\u9664'; }
+  }
+
+  function toggleRecMode() {
+    if (isRecording) recStop();
+    isRecMode = !isRecMode;
+    var panel = document.getElementById('recPanel');
+    if (panel) { panel.classList.toggle('active', isRecMode); }
+    var rb = document.getElementById('recBtn');
+    if (rb) rb.style.color = isRecMode ? 'var(--gold)' : '';
+    if (isRecMode) updateRecPanel();
+  }
+
+  // === EVENT BINDINGS ===
+  document.getElementById('nextBtn').addEventListener('click', nextSlide);
+  document.getElementById('prevBtn').addEventListener('click', prevSlide);
+  document.getElementById('playBtn').addEventListener('click', toggleAutoPlay);
+  document.getElementById('voiceBtn').addEventListener('click', toggleVoice);
+  document.getElementById('volumeSlider').addEventListener('input', function(e) { voiceVolume = parseFloat(e.target.value); setAmbientVolume(voiceVolume); if (currentUtterance) currentUtterance.volume = voiceVolume; });
+  document.getElementById('recBtn').addEventListener('click', toggleRecMode);
+  document.getElementById('recRecordBtn').addEventListener('click', recToggle);
+  document.getElementById('recPlayBtn').addEventListener('click', recPlay);
+  document.getElementById('recDelBtn').addEventListener('click', recDelete);
+
+  document.addEventListener('keydown', function(e) {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === ' ') { e.preventDefault(); nextSlide(); }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); prevSlide(); }
+    if (e.key === 'Enter') { e.preventDefault(); toggleAutoPlay(); }
+    if (e.key === 'm' || e.key === 'M') { e.preventDefault(); toggleVoice(); }
+  });
+
+  document.addEventListener('click', function(e) { if (e.target.closest('.controls') || e.target.closest('.progress-dot')) return; nextSlide(); });
+
+  var touchStartX = 0;
+  document.addEventListener('touchstart', function(e) { touchStartX = e.changedTouches[0].screenX; });
+  document.addEventListener('touchend', function(e) { var diff = touchStartX - e.changedTouches[0].screenX; if (Math.abs(diff) > 50) { if (diff > 0) nextSlide(); else prevSlide(); } });
+
+  // === AMBIENT WAVE VISUALIZATION ===
+  var waveCanvas = document.getElementById('waveCanvas'), wCtx = waveCanvas ? waveCanvas.getContext('2d') : null, waveAngle = 0;
+  function drawWave() {
+    if (!wCtx) return;
+    waveCanvas.width = waveCanvas.parentElement.offsetWidth; waveCanvas.height = waveCanvas.parentElement.offsetHeight;
+    var w = waveCanvas.width, h = waveCanvas.height; wCtx.clearRect(0, 0, w, h); waveAngle += 0.02;
+    wCtx.beginPath(); wCtx.moveTo(0, h / 2);
+    for (var x = 0; x < w; x++) { var y = h / 2 + Math.sin(x * 0.02 + waveAngle) * 4 + Math.sin(x * 0.01 + waveAngle * 0.7) * 6 + Math.sin(x * 0.005 + waveAngle * 0.4) * 3; wCtx.lineTo(x, y); }
+    wCtx.strokeStyle = 'rgba(201, 168, 76, 0.08)'; wCtx.lineWidth = 1; wCtx.stroke();
+    requestAnimationFrame(drawWave);
+  }
+  drawWave();
+  setTimeout(function() { var aw = document.getElementById('ambientWave'); if (aw) aw.classList.add('visible'); }, 3000);
+
+  // === AMBIENT GLOW ===
+  var glowAngle = 0, bgOverlay = document.querySelector('.bg-overlay');
+  function animateGlow() {
+    glowAngle += 0.003;
+    var x = Math.sin(glowAngle) * 0.3 + 0.5, y = Math.cos(glowAngle * 0.7) * 0.3 + 0.5;
+    bgOverlay.style.background = 'radial-gradient(ellipse at ' + (x * 100) + '% ' + (y * 100) + '%, rgba(201, 168, 76, 0.04) 0%, transparent 50%),radial-gradient(ellipse at ' + ((1-x) * 100) + '% ' + ((1-y) * 100) + '%, rgba(90, 122, 106, 0.04) 0%, transparent 50%),linear-gradient(135deg, var(--navy) 0%, #0d1b36 30%, #162545 60%, var(--navy) 100%)';
+    requestAnimationFrame(animateGlow);
+  }
+  requestAnimationFrame(animateGlow);
+
+  // === INIT ===
+  updateSlideCounter(); updateVoiceButton(); resetAutoTimer();
+  if (synth) {
+    synth.getVoices();
+    setTimeout(function() { initAmbientAudio(); if (voiceEnabled) speakSlide(0); }, 500);
+  }
+  if (synth && synth.onvoiceschanged !== undefined) { synth.onvoiceschanged = function() { if (voiceEnabled && !isSpeaking) speakSlide(currentSlide); }; }
+})();
+</script>
+</body>
+</html>
